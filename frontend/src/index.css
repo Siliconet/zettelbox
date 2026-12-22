@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #FFFFFF;
+  --bg-tint: #F5F5F4;
+  --bg-hover: #F8F8F7;
+  --ink: #1F1F1D;
+  --ink-secondary: #5E5E59;
+  --ink-muted: #A3A39D;
+  --ink-faint: #D0D0CA;
+  --line: #EBEBE7;
+  --red-ink: #B83B28;
+  --sync-green: #2F6F4E;
+  --sync-amber: #A16207;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose-paper {
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--ink);
+}
+.prose-paper p { margin-bottom: 1.2rem; }
+.prose-paper p:last-child { margin-bottom: 0; }
+.prose-paper blockquote {
+  margin: 1.4rem 0;
+  padding-left: 1rem;
+  border-left: 1.5px solid var(--ink-faint);
+  color: var(--ink-secondary);
+}
+.prose-paper ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 1.2rem; }
+.prose-paper img {
+  max-width: 100%;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  margin: 1.25rem 0;
+}
+
+.red-anchor {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: super;
+  font-size: 11px;
+  line-height: 1;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 500;
+  color: var(--red-ink);
+  padding: 1px 3.5px;
+  margin: 0 1px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.red-anchor:hover {
+  background: var(--red-ink);
+  color: #FFFFFF;
+}
+
+.wiki-link {
+  border-bottom: 1px dashed var(--ink-muted);
+  cursor: pointer;
+}
+.wiki-link:hover {
+  border-bottom-color: var(--ink);
+}

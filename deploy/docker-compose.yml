@@ -1,0 +1,27 @@
+services:
+  backend:
+    build: ../backend
+    container_name: zettelbox-backend
+    restart: unless-stopped
+    environment:
+      - ZETTEL_DATA_DIR=/data
+      - ZETTEL_ACCESS_TOKEN=${ZETTEL_ACCESS_TOKEN}
+    volumes:
+      - ./data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: zettelbox-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - ZETTEL_DOMAIN=${ZETTEL_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../frontend/dist:/srv/web:ro
+      - ./caddy_data:/data
+      - ./caddy_config:/config
+    depends_on:
+      - backend
