@@ -22,6 +22,7 @@ body {
   font-family: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .mono {
@@ -29,25 +30,89 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Complete Editorial Markdown + KaTeX Styling */
 .prose-paper {
   font-size: 15px;
-  line-height: 1.9;
+  line-height: 1.85;
   color: var(--ink);
+  word-break: break-word;
 }
-.prose-paper p { margin-bottom: 1.2rem; }
+.prose-paper h1 { font-size: 1.45em; font-weight: 500; margin: 1.6rem 0 0.8rem; line-height: 1.35; }
+.prose-paper h2 { font-size: 1.25em; font-weight: 500; margin: 1.5rem 0 0.7rem; line-height: 1.4; padding-bottom: 0.3rem; border-bottom: 1px solid var(--line); }
+.prose-paper h3 { font-size: 1.1em; font-weight: 500; margin: 1.25rem 0 0.5rem; }
+.prose-paper h4 { font-size: 1em; font-weight: 600; margin: 1rem 0 0.4rem; color: var(--ink-secondary); }
+.prose-paper p { margin-bottom: 1.15rem; }
 .prose-paper p:last-child { margin-bottom: 0; }
+.prose-paper a { color: var(--ink); border-bottom: 1px solid var(--ink-muted); }
+.prose-paper a:hover { border-bottom-color: var(--ink); }
 .prose-paper blockquote {
-  margin: 1.4rem 0;
+  margin: 1.3rem 0;
   padding-left: 1rem;
   border-left: 1.5px solid var(--ink-faint);
   color: var(--ink-secondary);
 }
-.prose-paper ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 1.2rem; }
+.prose-paper ul { list-style: disc; padding-left: 1.3rem; margin: 0.6rem 0 1.15rem; }
+.prose-paper ol { list-style: decimal; padding-left: 1.3rem; margin: 0.6rem 0 1.15rem; }
+.prose-paper li { margin-bottom: 0.35rem; }
+.prose-paper input[type="checkbox"] { margin-right: 0.45rem; accent-color: var(--ink); }
+.prose-paper code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.88em;
+  background: var(--bg-tint);
+  padding: 0.12rem 0.35rem;
+  border-radius: 3px;
+}
+.prose-paper pre {
+  background: var(--bg-tint);
+  border-radius: 5px;
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  margin: 1.1rem 0;
+}
+.prose-paper pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.prose-paper hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.6rem 0;
+}
+.prose-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.2rem 0;
+  font-size: 13.5px;
+  display: block;
+  overflow-x: auto;
+}
+.prose-paper th, .prose-paper td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.prose-paper th {
+  font-weight: 500;
+  color: var(--ink-secondary);
+  border-bottom-color: var(--ink);
+}
 .prose-paper img {
   max-width: 100%;
   border-radius: 2px;
   border: 1px solid var(--line);
   margin: 1.25rem 0;
+}
+.prose-paper .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.4rem 0;
+  margin: 1rem 0;
+}
+.prose-paper del {
+  color: var(--ink-muted);
 }
 
 .red-anchor {
@@ -67,12 +132,4 @@ body {
 .red-anchor:hover {
   background: var(--red-ink);
   color: #FFFFFF;
-}
-
-.wiki-link {
-  border-bottom: 1px dashed var(--ink-muted);
-  cursor: pointer;
-}
-.wiki-link:hover {
-  border-bottom-color: var(--ink);
 }

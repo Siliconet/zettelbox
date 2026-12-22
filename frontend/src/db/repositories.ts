@@ -174,6 +174,58 @@ export async function addCardLink(sourceCardId: string, targetCardId: string, re
 }
 
 
+
+export async function updateCategory(
+  categoryId: string,
+  patch: Partial<Pick<Category, "code" | "name" | "description">>
+): Promise<Category> {
+  const existing = await db.categories.get(categoryId);
+  if (!existing) throw new Error("Category not found");
+  const baseVersion = existing.version;
+  const updated: Category = {
+    ...existing,
+    code: patch.code !== undefined ? patch.code.trim() : existing.code,
+    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    description: patch.description !== undefined ? patch.description.trim() : existing.description,
+    updated_at: nowIso(),
+  };
+  await db.categories.put(updated);
+  await queueChange("categories", categoryId, baseVersion);
+  return updated;
+}
+
+export async function createKeyword(name: string) {
+  const ts = nowIso();
+  const kw = {
+    id: newUuid(),
+    name: name.trim(),
+    version: 0,
+    created_at: ts,
+    updated_at: ts,
+    deleted_at: null,
+  };
+  await db.keywords.put(kw);
+  await queueChange("keywords", kw.id, 0);
+  return kw;
+}
+
+export async function addKeywordEntry(keywordId: string, cardId: string, note = "") {
+  const ts = nowIso();
+  const entry = {
+    id: newUuid(),
+    keyword_id: keywordId,
+    card_id: cardId,
+    note: note.trim(),
+    version: 0,
+    created_at: ts,
+    updated_at: ts,
+    deleted_at: null,
+  };
+  await db.keyword_entries.put(entry);
+  await queueChange("keyword_entries", entry.id, 0);
+  return entry;
+}
+
 export async function deleteCard(cardId: string): Promise<void> {
   const ts = nowIso();
   const toDeleteIds = new Set<string>();

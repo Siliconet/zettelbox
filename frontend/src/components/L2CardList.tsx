@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { db } from "../db/dexie";
-import { createRootCard } from "../db/repositories";
+import { createRootCard, updateCategory } from "../db/repositories";
 import { compareZettelId } from "../core/folgezettel";
 import { useAppStore } from "../store/useAppStore";
 import type { Card, Category } from "../core/types";
@@ -11,6 +11,10 @@ export const L2CardList: React.FC = () => {
   const [cards, setCards] = useState<Card[]>([]);
   const [sortBy, setSortBy] = useState<"topology" | "updated">("topology");
   const [query, setQuery] = useState("");
+  const [editingCat, setEditingCat] = useState(false);
+  const [editCode, setEditCode] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editDesc, setEditDesc] = useState("");
 
   useEffect(() => {
     if (!activeCatId) return;
@@ -18,6 +22,11 @@ export const L2CardList: React.FC = () => {
       const c = await db.categories.get(activeCatId);
       const list = await db.cards.where("category_id").equals(activeCatId).filter(x => !x.deleted_at).toArray();
       setCat(c || null);
+      if (c) {
+        setEditCode(c.code);
+        setEditName(c.name);
+        setEditDesc(c.description);
+      }
       setCards(list);
     })();
   }, [activeCatId, revision]);
@@ -38,34 +47,77 @@ export const L2CardList: React.FC = () => {
     goL3(created.id, created.category_id);
   }
 
+  async function handleSaveCat(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editCode.trim() || !editName.trim()) return;
+    await updateCategory(cat!.id, { code: editCode, name: editName, description: editDesc });
+    setEditingCat(false);
+    bumpRevision();
+  }
+
   return (
-    <div className="w-full max-w-[780px] mx-auto px-6 sm:px-10 pt-8 pb-20">
-      <div className="flex items-center gap-2 text-[12px] text-[#A3A39D] mb-8">
-        <button type="button" onClick={goL1} className="hover:text-[#1F1F1D]">
-          ← 全部抽屉
-        </button>
-        <span>/</span>
-        <span className="mono">{cat.code}</span>
-      </div>
-
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-        <div>
-          <h1 className="text-[26px] font-light tracking-tight text-[#1F1F1D]">{cat.name}</h1>
-          {cat.description && <p className="mt-2 text-[13px] text-[#5E5E59]">{cat.description}</p>}
+    <div className="w-full max-w-[780px] mx-auto px-5 sm:px-10 pt-5 md:pt-8 pb-24">
+      <div className="flex items-center justify-between text-[12px] text-[#A3A39D] mb-6 md:mb-8">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={goL1} className="hover:text-[#1F1F1D] py-1">
+            ← 全部抽屉
+          </button>
+          <span>/</span>
+          <span className="mono">{cat.code}</span>
         </div>
-        <button type="button" onClick={handleNewRoot} className="text-[13px] font-medium text-[#1F1F1D] hover:opacity-65 self-start sm:self-end">
-          + 新建主干卡 →
+        <button type="button" onClick={() => setEditingCat(v => !v)} className="hover:text-[#1F1F1D] py-1">
+          {editingCat ? "取消" : "编辑抽屉"}
         </button>
       </div>
 
-      <div className="flex items-center justify-between gap-4 pb-3 border-b border-[#1F1F1D]">
+      {editingCat ? (
+        <form onSubmit={handleSaveCat} className="mb-8 p-4 bg-[#F5F5F4] rounded-[5px] space-y-3">
+          <div className="grid grid-cols-4 gap-3">
+            <input
+              value={editCode}
+              onChange={e => setEditCode(e.target.value)}
+              required
+              className="col-span-1 pb-1 border-b border-[#D0D0CA] focus:border-[#1F1F1D] mono text-[13px] bg-transparent focus:outline-none"
+            />
+            <input
+              value={editName}
+              onChange={e => setEditName(e.target.value)}
+              required
+              className="col-span-3 pb-1 border-b border-[#D0D0CA] focus:border-[#1F1F1D] text-[15px] font-medium bg-transparent focus:outline-none"
+            />
+          </div>
+          <input
+            value={editDesc}
+            onChange={e => setEditDesc(e.target.value)}
+            placeholder="抽屉描述（可选）"
+            className="w-full pb-1 border-b border-[#D0D0CA] focus:border-[#1F1F1D] text-[13px] text-[#5E5E59] bg-transparent focus:outline-none"
+          />
+          <div className="flex justify-end">
+            <button type="submit" className="text-[13px] font-medium text-[#1F1F1D]">
+              保存抽屉信息 →
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7 md:mb-10">
+          <div>
+            <h1 className="text-[23px] md:text-[26px] font-light tracking-tight text-[#1F1F1D]">{cat.name}</h1>
+            {cat.description && <p className="mt-1.5 text-[13px] text-[#5E5E59] leading-relaxed">{cat.description}</p>}
+          </div>
+          <button type="button" onClick={handleNewRoot} className="text-[13px] font-medium text-[#1F1F1D] hover:opacity-65 self-start sm:self-end">
+            + 新建主干卡 →
+          </button>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-4 pb-2.5 border-b border-[#1F1F1D]">
         <input
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="在此抽屉内筛选…"
-          className="w-full max-w-[260px] bg-transparent text-[13px] text-[#1F1F1D] placeholder:text-[#A3A39D] focus:outline-none"
+          className="w-full max-w-[240px] bg-transparent text-[13px] text-[#1F1F1D] placeholder:text-[#A3A39D] focus:outline-none"
         />
-        <div className="flex items-center gap-4 text-[12px]">
+        <div className="flex items-center gap-4 text-[12px] shrink-0">
           <button type="button" onClick={() => setSortBy("topology")} className={sortBy === "topology" ? "text-[#1F1F1D] font-medium" : "text-[#A3A39D]"}>
             编号序
           </button>
@@ -80,7 +132,7 @@ export const L2CardList: React.FC = () => {
           <div
             key={card.id}
             onClick={() => goL3(card.id, card.category_id)}
-            className="group py-4 border-b border-[#EBEBE7] hover:bg-[#F8F8F7] -mx-3 px-3 rounded-[4px] transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-baseline gap-1.5 sm:gap-5"
+            className="group py-4 border-b border-[#EBEBE7] hover:bg-[#F8F8F7] active:bg-[#F5F5F4] -mx-3 px-3 rounded-[4px] transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-5"
           >
             <span className={`mono text-[12px] w-[78px] shrink-0 ${!card.parent_id ? "text-[#1F1F1D] font-medium" : "text-[#A3A39D]"}`}>
               {card.zettel_id}
@@ -88,7 +140,7 @@ export const L2CardList: React.FC = () => {
             <div className="flex-1 min-w-0">
               <div className="text-[15px] font-medium text-[#1F1F1D] truncate">{card.title || card.zettel_id}</div>
               <div className="mt-0.5 text-[13px] text-[#5E5E59] truncate">
-                {card.content.replace(/\{\{anchor:[^}]+\}\}/g, "").replace(/[*_>#`]/g, "")}
+                {card.content.replace(/\{\{anchor:[^}]+\}\}/g, "").replace(/[*_>#`$]/g, "")}
               </div>
             </div>
             <span className="text-[14px] text-[#D0D0CA] group-hover:text-[#1F1F1D] hidden sm:inline">→</span>
