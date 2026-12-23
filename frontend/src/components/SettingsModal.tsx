@@ -32,17 +32,26 @@ export const SettingsModal: React.FC = () => {
   }
 
   async function handleExport() {
-    const { blob, filename } = await exportAllDataToZip();
-    triggerBrowserDownload(blob, filename);
-    setNotice(`已导出 ${filename}`);
+    try {
+      setNotice("正在打包导出…");
+      const { blob, filename } = await exportAllDataToZip();
+      const msg = await triggerBrowserDownload(blob, filename);
+      setNotice(msg);
+    } catch (err) {
+      setNotice(`导出失败：${err instanceof Error ? err.message : "未知错误"}`);
+    }
   }
 
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const stats = await importDataFromZip(file, "merge");
-    bumpRevision();
-    setNotice(`导入完成：${stats.cards || 0} 张卡片，${stats.attachments || 0} 张图片`);
+    try {
+      const stats = await importDataFromZip(file, "merge");
+      bumpRevision();
+      setNotice(`导入完成：${stats.cards || 0} 张卡片，${stats.attachments || 0} 张图片`);
+    } catch (err) {
+      setNotice(`导入失败：${err instanceof Error ? err.message : "文件格式无效"}`);
+    }
   }
 
   return (
@@ -118,7 +127,7 @@ export const SettingsModal: React.FC = () => {
           </div>
         </div>
 
-        {notice && <div className="mono text-[14px] text-[#2F6F4E]">{notice}</div>}
+        {notice && <div className="mono text-[14px] text-[#2F6F4E] break-all">{notice}</div>}
       </div>
     </div>
   );
