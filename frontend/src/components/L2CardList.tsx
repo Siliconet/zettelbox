@@ -56,9 +56,9 @@ export const L2CardList: React.FC = () => {
   }
 
   return (
-    <div className="w-full max-w-[780px] mx-auto px-5 sm:px-10 pt-5 md:pt-8 pb-24">
-      <div className="flex items-center justify-between text-[12px] text-[#A3A39D] mb-6 md:mb-8">
-        <div className="flex items-center gap-2">
+    <div className="w-full max-w-[840px] mx-auto px-5 sm:px-10 pt-6 md:pt-10 pb-28">
+      <div className="flex items-center justify-between text-[14px] text-[#A3A39D] mb-7 md:mb-9">
+        <div className="flex items-center gap-2.5">
           <button type="button" onClick={goL1} className="hover:text-[#1F1F1D] py-1">
             ← 全部抽屉
           </button>
@@ -71,53 +71,53 @@ export const L2CardList: React.FC = () => {
       </div>
 
       {editingCat ? (
-        <form onSubmit={handleSaveCat} className="mb-8 p-4 bg-[#F5F5F4] rounded-[5px] space-y-3">
-          <div className="grid grid-cols-4 gap-3">
+        <form onSubmit={handleSaveCat} className="mb-9 p-5 bg-[#F5F5F4] rounded-[6px] space-y-3.5">
+          <div className="grid grid-cols-4 gap-3.5">
             <input
               value={editCode}
               onChange={e => setEditCode(e.target.value)}
               required
-              className="col-span-1 pb-1 border-b border-[#D0D0CA] focus:border-[#1F1F1D] mono text-[13px] bg-transparent focus:outline-none"
+              className="col-span-1 pb-1.5 border-b border-[#D0D0CA] focus:border-[#1F1F1D] mono text-[15px] bg-transparent focus:outline-none"
             />
             <input
               value={editName}
               onChange={e => setEditName(e.target.value)}
               required
-              className="col-span-3 pb-1 border-b border-[#D0D0CA] focus:border-[#1F1F1D] text-[15px] font-medium bg-transparent focus:outline-none"
+              className="col-span-3 pb-1.5 border-b border-[#D0D0CA] focus:border-[#1F1F1D] text-[17px] font-medium bg-transparent focus:outline-none"
             />
           </div>
           <input
             value={editDesc}
             onChange={e => setEditDesc(e.target.value)}
             placeholder="抽屉描述（可选）"
-            className="w-full pb-1 border-b border-[#D0D0CA] focus:border-[#1F1F1D] text-[13px] text-[#5E5E59] bg-transparent focus:outline-none"
+            className="w-full pb-1.5 border-b border-[#D0D0CA] focus:border-[#1F1F1D] text-[15px] text-[#5E5E59] bg-transparent focus:outline-none"
           />
-          <div className="flex justify-end">
-            <button type="submit" className="text-[13px] font-medium text-[#1F1F1D]">
+          <div className="flex justify-end pt-1">
+            <button type="submit" className="text-[15px] font-medium text-[#1F1F1D]">
               保存抽屉信息 →
             </button>
           </div>
         </form>
       ) : (
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7 md:mb-10">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 md:mb-11">
           <div>
-            <h1 className="text-[23px] md:text-[26px] font-light tracking-tight text-[#1F1F1D]">{cat.name}</h1>
-            {cat.description && <p className="mt-1.5 text-[13px] text-[#5E5E59] leading-relaxed">{cat.description}</p>}
+            <h1 className="text-[26px] md:text-[30px] font-light tracking-tight text-[#1F1F1D]">{cat.name}</h1>
+            {cat.description && <p className="mt-2 text-[15px] text-[#5E5E59] leading-relaxed">{cat.description}</p>}
           </div>
-          <button type="button" onClick={handleNewRoot} className="text-[13px] font-medium text-[#1F1F1D] hover:opacity-65 self-start sm:self-end">
+          <button type="button" onClick={handleNewRoot} className="text-[15px] font-medium text-[#1F1F1D] hover:opacity-65 self-start sm:self-end shrink-0">
             + 新建主干卡 →
           </button>
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-4 pb-2.5 border-b border-[#1F1F1D]">
+      <div className="flex items-center justify-between gap-4 pb-3 border-b border-[#1F1F1D]">
         <input
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="在此抽屉内筛选…"
-          className="w-full max-w-[240px] bg-transparent text-[13px] text-[#1F1F1D] placeholder:text-[#A3A39D] focus:outline-none"
+          className="w-full max-w-[280px] bg-transparent text-[15px] text-[#1F1F1D] placeholder:text-[#A3A39D] focus:outline-none"
         />
-        <div className="flex items-center gap-4 text-[12px] shrink-0">
+        <div className="flex items-center gap-5 text-[14px] shrink-0">
           <button type="button" onClick={() => setSortBy("topology")} className={sortBy === "topology" ? "text-[#1F1F1D] font-medium" : "text-[#A3A39D]"}>
             编号序
           </button>
@@ -132,21 +132,21 @@ export const L2CardList: React.FC = () => {
           <div
             key={card.id}
             onClick={() => goL3(card.id, card.category_id)}
-            className="group py-4 border-b border-[#EBEBE7] hover:bg-[#F8F8F7] active:bg-[#F5F5F4] -mx-3 px-3 rounded-[4px] transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-5"
+            className="group py-[18px] border-b border-[#EBEBE7] hover:bg-[#F8F8F7] active:bg-[#F5F5F4] -mx-3.5 px-3.5 rounded-[4px] transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-baseline gap-1.5 sm:gap-6"
           >
-            <span className={`mono text-[12px] w-[78px] shrink-0 ${!card.parent_id ? "text-[#1F1F1D] font-medium" : "text-[#A3A39D]"}`}>
+            <span className={`mono text-[14px] w-[88px] shrink-0 ${!card.parent_id ? "text-[#1F1F1D] font-medium" : "text-[#A3A39D]"}`}>
               {card.zettel_id}
             </span>
             <div className="flex-1 min-w-0">
-              <div className="text-[15px] font-medium text-[#1F1F1D] truncate">{card.title || card.zettel_id}</div>
-              <div className="mt-0.5 text-[13px] text-[#5E5E59] truncate">
+              <div className="text-[17px] font-medium text-[#1F1F1D] truncate">{card.title || card.zettel_id}</div>
+              <div className="mt-1 text-[15px] text-[#5E5E59] truncate">
                 {card.content.replace(/\{\{anchor:[^}]+\}\}/g, "").replace(/[*_>#`$]/g, "")}
               </div>
             </div>
-            <span className="text-[14px] text-[#D0D0CA] group-hover:text-[#1F1F1D] hidden sm:inline">→</span>
+            <span className="text-[16px] text-[#D0D0CA] group-hover:text-[#1F1F1D] hidden sm:inline">→</span>
           </div>
         ))}
-        {filtered.length === 0 && <div className="py-16 text-center text-[13px] text-[#A3A39D]">暂无卡片</div>}
+        {filtered.length === 0 && <div className="py-16 text-center text-[15px] text-[#A3A39D]">暂无卡片</div>}
       </div>
     </div>
   );

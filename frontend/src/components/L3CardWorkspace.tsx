@@ -1,14 +1,28 @@
 import React, { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { db } from "../db/dexie";
-import { createBranchCard, createSiblingCard, deleteCard, updateCard } from "../db/repositories";
+import {
+  addCardLink,
+  createBranchCard,
+  createSiblingCard,
+  deleteCard,
+  deleteCardLink,
+  updateCard,
+} from "../db/repositories";
 import { resolveAssetUrl, saveLocalImage } from "../db/imageCache";
 import { compareZettelId } from "../core/folgezettel";
 import { useAppStore } from "../store/useAppStore";
 import type { Card, CardAnchor, Category } from "../core/types";
+
+function allowCustomProtocols(url: string): string {
+  if (url.startsWith("asset://") || url.startsWith("zettel://")) {
+    return url;
+  }
+  return defaultUrlTransform(url);
+}
 
 const AssetImage: React.FC<{ src?: string; alt?: string; onZoom: (url: string, alt: string) => void }> = ({
   src,
@@ -16,21 +30,47 @@ const AssetImage: React.FC<{ src?: string; alt?: string; onZoom: (url: string, a
   onZoom,
 }) => {
   const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
   useEffect(() => {
+    let active = true;
+    setFailed(false);
     if (!src) return;
     if (src.startsWith("asset://")) {
-      void resolveAssetUrl(src.slice("asset://".length)).then(setUrl);
+      const id = src.slice("asset://".length);
+      void resolveAssetUrl(id).then(resolved => {
+        if (!active) return;
+        if (resolved) setUrl(resolved);
+        else setFailed(true);
+      });
     } else {
       setUrl(src);
     }
+    return () => {
+      active = false;
+    };
   }, [src]);
-  if (!url) return null;
+
+  if (failed) {
+    return (
+      <span className="inline-block my-3 px-3.5 py-2.5 text-[14px] mono text-[#A3A39D] bg-[#F5F5F4] rounded-[4px]">
+        图片未同步或无法加载（点击右上角同步重试）
+      </span>
+    );
+  }
+  if (!url) {
+    return (
+      <span className="inline-block my-3 px-3.5 py-2.5 text-[14px] mono text-[#A3A39D] bg-[#F5F5F4] rounded-[4px]">
+        图片加载中…
+      </span>
+    );
+  }
   return (
     <img
       src={url}
       alt={alt || ""}
       onClick={() => onZoom(url, alt || "")}
-      className="max-w-full rounded-[2px] border border-[#EBEBE7] my-5 cursor-zoom-in"
+      className="max-w-full rounded-[2px] border border-[#EBEBE7] my-6 cursor-zoom-in"
     />
   );
 };
@@ -43,14 +83,29 @@ export const L3CardWorkspace: React.FC = () => {
   const [branches, setBranches] = useState<Card[]>([]);
   const [anchors, setAnchors] = useState<CardAnchor[]>([]);
   const [incomingAnchor, setIncomingAnchor] = useState<CardAnchor | null>(null);
-  const [links, setLinks] = useState<Array<{ card: Card; note: string; dir: "out" | "in" }>>([]);
+  const [links, setLinks] = useState<Array<{ linkId: string; card: Card; note: string; dir: "out" | "in" }>>([]);
+  const [otherCards, setOtherCards] = useState<Card[]>([]);
+
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [mobileTab, setMobileTab] = useState<"body" | "branches" | "links">("body");
   const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
+  const [toastMsg, setToastMsg] = useState("");
+
+  // Bi-directional link creation UI
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkSearch, setLinkSearch] = useState("");
+  const [linkTargetId, setLinkTargetId] = useState("");
+  const [linkNote, setLinkNote] = useState("");
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(""), 2200);
+  }
 
   useEffect(() => {
     if (!activeCardId) return;
@@ -64,22 +119,24 @@ export const L3CardWorkspace: React.FC = () => {
         chain.unshift(cur);
         cur = cur.parent_id ? await db.cards.get(cur.parent_id) : undefined;
       }
-      const kids = (await db.cards.where("parent_id").equals(c.id).filter(x => !x.deleted_at).toArray()).sort((a, b) =>
+      const allActive = (await db.cards.filter(x => !x.deleted_at).toArray()).sort((a, b) =>
         compareZettelId(a.zettel_id, b.zettel_id)
       );
+      const kids = allActive.filter(x => x.parent_id === c.id);
       const outAnchors = await db.card_anchors.where("source_card_id").equals(c.id).filter(x => !x.deleted_at).toArray();
       const inAnchor = (await db.card_anchors.where("target_card_id").equals(c.id).filter(x => !x.deleted_at).first()) || null;
 
       const outLinks = await db.card_links.where("source_card_id").equals(c.id).filter(x => !x.deleted_at).toArray();
       const inLinks = await db.card_links.where("target_card_id").equals(c.id).filter(x => !x.deleted_at).toArray();
-      const resolvedLinks: Array<{ card: Card; note: string; dir: "out" | "in" }> = [];
+      const cardMap = new Map(allActive.map(x => [x.id, x]));
+      const resolvedLinks: Array<{ linkId: string; card: Card; note: string; dir: "out" | "in" }> = [];
       for (const l of outLinks) {
-        const t = await db.cards.get(l.target_card_id);
-        if (t && !t.deleted_at) resolvedLinks.push({ card: t, note: l.relation_note, dir: "out" });
+        const t = cardMap.get(l.target_card_id);
+        if (t) resolvedLinks.push({ linkId: l.id, card: t, note: l.relation_note, dir: "out" });
       }
       for (const l of inLinks) {
-        const s = await db.cards.get(l.source_card_id);
-        if (s && !s.deleted_at) resolvedLinks.push({ card: s, note: l.relation_note, dir: "in" });
+        const s = cardMap.get(l.source_card_id);
+        if (s) resolvedLinks.push({ linkId: l.id, card: s, note: l.relation_note, dir: "in" });
       }
 
       setCard(c);
@@ -89,15 +146,25 @@ export const L3CardWorkspace: React.FC = () => {
       setAnchors(outAnchors);
       setIncomingAnchor(inAnchor);
       setLinks(resolvedLinks);
+      setOtherCards(allActive.filter(x => x.id !== c.id));
       setDraftTitle(c.title);
       setDraftContent(c.content);
       setEditing(false);
       setConfirmDelete(false);
-      setMobileTab("body");
+      setAddingLink(false);
     })();
   }, [activeCardId, revision]);
 
   if (!card || !cat) return null;
+
+  const filteredLinkCandidates = otherCards.filter(c => {
+    const q = linkSearch.trim().toLowerCase();
+    if (!q) return true;
+    return c.zettel_id.toLowerCase().includes(q) || c.title.toLowerCase().includes(q);
+  });
+
+  const effectiveLinkTargetId =
+    filteredLinkCandidates.some(c => c.id === linkTargetId) ? linkTargetId : filteredLinkCandidates[0]?.id || "";
 
   async function handleSave() {
     await updateCard(card!.id, { title: draftTitle.trim(), content: draftContent });
@@ -110,9 +177,12 @@ export const L3CardWorkspace: React.FC = () => {
     const snippet = `\n\n![图片](asset://${id})\n`;
     if (editing) {
       setDraftContent(prev => prev + snippet);
+      showToast("已插入图片，保存后可见");
     } else {
-      await updateCard(card!.id, { content: card!.content + snippet });
+      await updateCard(card!.id, { content: (card!.content || "") + snippet });
       bumpRevision();
+      setMobileTab("body");
+      showToast("已插入图片至正文末尾");
     }
   }
 
@@ -138,18 +208,33 @@ export const L3CardWorkspace: React.FC = () => {
     goL3(created.id, created.category_id);
   }
 
+  async function handleCreateLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!effectiveLinkTargetId) return;
+    await addCardLink(card!.id, effectiveLinkTargetId, linkNote);
+    setAddingLink(false);
+    setLinkSearch("");
+    setLinkTargetId("");
+    setLinkNote("");
+    bumpRevision();
+    showToast("已建立双向关联");
+  }
+
   const cleanDisplayMd = card.content.replace(/\{\{anchor:([^}]+)\}\}/g, (_, aid) => {
     const a = anchors.find(x => x.id === aid);
     return a ? ` \`[${a.marker_label}]\` ` : "";
   });
 
+  const outgoingList = links.filter(l => l.dir === "out");
+  const incomingList = links.filter(l => l.dir === "in");
+
   const branchesBlock = (
     <div>
-      <div className="flex items-center justify-between pb-2.5 border-b border-[#1F1F1D]">
-        <span className="text-[12px] font-medium text-[#1F1F1D]">
-          衍生分支 <span className="mono text-[#A3A39D] ml-1">{branches.length}</span>
+      <div className="flex items-center justify-between pb-3 border-b border-[#1F1F1D]">
+        <span className="text-[14px] font-medium text-[#1F1F1D]">
+          衍生分支 <span className="mono text-[#A3A39D] ml-1.5">{branches.length}</span>
         </span>
-        <div className="flex items-center gap-3.5 text-[12px]">
+        <div className="flex items-center gap-4 text-[14px]">
           <button type="button" onClick={handleSelectionBranch} className="text-[#B83B28] hover:opacity-75">
             + 分支
           </button>
@@ -164,49 +249,151 @@ export const L3CardWorkspace: React.FC = () => {
           <div
             key={b.id}
             onClick={() => goL3(b.id, b.category_id)}
-            className="group py-3.5 border-b border-[#EBEBE7] hover:bg-[#F8F8F7] active:bg-[#F5F5F4] -mx-2.5 px-2.5 rounded-[4px] cursor-pointer"
+            className="group py-4 border-b border-[#EBEBE7] hover:bg-[#F8F8F7] active:bg-[#F5F5F4] -mx-3 px-3 rounded-[4px] cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <span className="mono text-[12px] font-medium text-[#1F1F1D]">{b.zettel_id}</span>
-              <span className="text-[13px] text-[#D0D0CA] group-hover:text-[#1F1F1D]">→</span>
+              <span className="mono text-[14px] font-medium text-[#1F1F1D]">{b.zettel_id}</span>
+              <span className="text-[15px] text-[#D0D0CA] group-hover:text-[#1F1F1D]">→</span>
             </div>
-            <div className="mt-1 text-[14px] md:text-[13px] text-[#1F1F1D]">{b.title || b.zettel_id}</div>
+            <div className="mt-1 text-[16px] md:text-[15px] text-[#1F1F1D]">{b.title || b.zettel_id}</div>
           </div>
         ))}
-        {branches.length === 0 && <div className="py-8 text-[12px] text-[#A3A39D]">暂无衍生分支</div>}
+        {branches.length === 0 && <div className="py-9 text-[14px] text-[#A3A39D]">暂无衍生分支</div>}
       </div>
     </div>
   );
 
   const linksBlock = (
     <div>
-      <div className="pb-2.5 border-b border-[#EBEBE7] text-[12px] font-medium text-[#1F1F1D]">
-        双向关联 <span className="mono text-[#A3A39D] ml-1">{links.length}</span>
+      <div className="flex items-center justify-between pb-3 border-b border-[#EBEBE7]">
+        <span className="text-[14px] font-medium text-[#1F1F1D]">
+          双向关联 <span className="mono text-[#A3A39D] ml-1.5">{links.length}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setAddingLink(v => !v);
+            setLinkSearch("");
+            setLinkTargetId(otherCards[0]?.id || "");
+          }}
+          className="text-[14px] text-[#5E5E59] hover:text-[#1F1F1D]"
+        >
+          {addingLink ? "取消" : "+ 关联卡片"}
+        </button>
       </div>
+
+      {addingLink && (
+        <form onSubmit={handleCreateLink} className="mt-3.5 p-4 bg-[#F5F5F4] rounded-[5px] space-y-3">
+          {otherCards.length === 0 ? (
+            <div className="text-[14px] text-[#A3A39D]">暂无其他卡片可关联</div>
+          ) : (
+            <>
+              <input
+                value={linkSearch}
+                onChange={e => setLinkSearch(e.target.value)}
+                placeholder="筛选目标卡片编号或标题…"
+                className="w-full pb-1.5 border-b border-[#D0D0CA] focus:border-[#1F1F1D] bg-transparent text-[14px] focus:outline-none"
+              />
+              {filteredLinkCandidates.length === 0 ? (
+                <div className="text-[13px] text-[#A3A39D] py-1">无匹配卡片</div>
+              ) : (
+                <select
+                  value={effectiveLinkTargetId}
+                  onChange={e => setLinkTargetId(e.target.value)}
+                  className="w-full py-1.5 border-b border-[#D0D0CA] bg-transparent text-[14px] text-[#1F1F1D] focus:outline-none"
+                >
+                  {filteredLinkCandidates.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.zettel_id} · {c.title || "无标题"}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <input
+                value={linkNote}
+                onChange={e => setLinkNote(e.target.value)}
+                placeholder="关联说明（可选，如：反驳 / 案例补充）"
+                className="w-full pb-1.5 border-b border-[#D0D0CA] focus:border-[#1F1F1D] bg-transparent text-[14px] focus:outline-none"
+              />
+              <div className="flex justify-end pt-0.5">
+                <button
+                  type="submit"
+                  disabled={!effectiveLinkTargetId}
+                  className="text-[14px] font-medium text-[#1F1F1D] disabled:text-[#A3A39D]"
+                >
+                  建立双向关联 →
+                </button>
+              </div>
+            </>
+          )}
+        </form>
+      )}
+
       {links.length > 0 ? (
-        <div className="pt-2 space-y-1">
-          {links.map((item, i) => (
-            <div
-              key={`${item.card.id}-${i}`}
-              onClick={() => goL3(item.card.id, item.card.category_id)}
-              className="py-2.5 hover:bg-[#F8F8F7] -mx-2 px-2 rounded-[4px] cursor-pointer flex justify-between text-[13px]"
-            >
-              <span>
-                <span className="mono text-[11px] text-[#A3A39D] mr-2">{item.card.zettel_id}</span>
-                {item.card.title}
-              </span>
-              {item.note && <span className="text-[11px] text-[#A3A39D]">{item.note}</span>}
+        <div className="pt-4 space-y-5">
+          {outgoingList.length > 0 && (
+            <div>
+              <div className="text-[13px] text-[#A3A39D] mb-1.5">引用了 ({outgoingList.length})</div>
+              <div className="space-y-1.5">
+                {outgoingList.map(item => (
+                  <div key={item.linkId} className="group py-2.5 hover:bg-[#F8F8F7] -mx-2.5 px-2.5 rounded-[4px] flex items-baseline justify-between gap-3 text-[15px]">
+                    <button
+                      type="button"
+                      onClick={() => goL3(item.card.id, item.card.category_id)}
+                      className="flex-1 min-w-0 text-left truncate"
+                    >
+                      <span className="mono text-[13px] text-[#A3A39D] mr-2.5">{item.card.zettel_id}</span>
+                      <span className="text-[#1F1F1D]">{item.card.title || item.card.zettel_id}</span>
+                    </button>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      {item.note && <span className="text-[13px] text-[#A3A39D]">{item.note}</span>}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteCardLink(item.linkId);
+                          bumpRevision();
+                        }}
+                        className="text-[15px] text-[#A3A39D] hover:text-[#B83B28] px-1"
+                        title="解除关联"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-          ))}
+          )}
+
+          {incomingList.length > 0 && (
+            <div>
+              <div className="text-[13px] text-[#A3A39D] mb-1.5">被引用 ({incomingList.length})</div>
+              <div className="space-y-1.5">
+                {incomingList.map(item => (
+                  <div key={item.linkId} className="group py-2.5 hover:bg-[#F8F8F7] -mx-2.5 px-2.5 rounded-[4px] flex items-baseline justify-between gap-3 text-[15px]">
+                    <button
+                      type="button"
+                      onClick={() => goL3(item.card.id, item.card.category_id)}
+                      className="flex-1 min-w-0 text-left truncate"
+                    >
+                      <span className="mono text-[13px] text-[#B83B28] mr-2.5">← {item.card.zettel_id}</span>
+                      <span className="text-[#1F1F1D]">{item.card.title || item.card.zettel_id}</span>
+                    </button>
+                    {item.note && <span className="text-[13px] text-[#A3A39D] shrink-0">{item.note}</span>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
-        <div className="py-8 text-[12px] text-[#A3A39D]">暂无双向关联</div>
+        !addingLink && <div className="py-9 text-[14px] text-[#A3A39D]">暂无跨分支关联，点击「+ 关联卡片」连接其他抽屉的旧想法。</div>
       )}
     </div>
   );
 
   return (
-    <div className="w-full max-w-[1080px] mx-auto px-5 md:px-12 pt-5 md:pt-8 pb-24">
+    <div className="w-full max-w-[1140px] mx-auto px-5 md:px-12 pt-6 md:pt-10 pb-28">
       <input
         ref={fileInputRef}
         type="file"
@@ -220,8 +407,8 @@ export const L3CardWorkspace: React.FC = () => {
       />
 
       {/* Breadcrumb + Top Actions */}
-      <div className="flex items-center justify-between gap-3 mb-5 md:mb-10">
-        <div className="flex items-center gap-1.5 md:gap-2 text-[12px] overflow-x-auto min-w-0">
+      <div className="flex items-center justify-between gap-4 mb-6 md:mb-11">
+        <div className="flex items-center gap-2 md:gap-2.5 text-[14px] overflow-x-auto min-w-0">
           <button
             type="button"
             onClick={() => (card.parent_id ? goL3(card.parent_id, card.category_id) : goL2(cat.id))}
@@ -250,7 +437,7 @@ export const L3CardWorkspace: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-3.5 shrink-0">
+        <div className="flex items-center gap-4 shrink-0">
           {confirmDelete ? (
             <>
               <button
@@ -263,23 +450,23 @@ export const L3CardWorkspace: React.FC = () => {
                   if (parentId) goL3(parentId, catId);
                   else goL2(catId);
                 }}
-                className="text-[12px] text-[#B83B28] font-medium"
+                className="text-[14px] text-[#B83B28] font-medium"
               >
                 确认删除{branches.length > 0 ? `(含${branches.length}分支)` : ""}
               </button>
-              <button type="button" onClick={() => setConfirmDelete(false)} className="text-[12px] text-[#A3A39D]">
+              <button type="button" onClick={() => setConfirmDelete(false)} className="text-[14px] text-[#A3A39D]">
                 取消
               </button>
             </>
           ) : (
             <>
-              <button type="button" onClick={() => setConfirmDelete(true)} className="text-[12px] text-[#A3A39D] hover:text-[#B83B28]">
+              <button type="button" onClick={() => setConfirmDelete(true)} className="text-[14px] text-[#A3A39D] hover:text-[#B83B28]">
                 删除
               </button>
               <button
                 type="button"
                 onClick={() => (editing ? void handleSave() : setEditing(true))}
-                className="text-[12px] text-[#1F1F1D] font-medium md:font-normal md:text-[#A3A39D] md:hover:text-[#1F1F1D]"
+                className="text-[14px] text-[#1F1F1D] font-medium md:font-normal md:text-[#A3A39D] md:hover:text-[#1F1F1D]"
               >
                 {editing ? "保存" : "编辑"}
               </button>
@@ -288,51 +475,50 @@ export const L3CardWorkspace: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Segmented Tabs (Body / Branches / Links) */}
-      <div className="flex md:hidden items-center gap-6 border-b border-[#EBEBE7] mb-6 text-[13px]">
+      {/* Mobile Segmented Tabs */}
+      <div className="flex md:hidden items-center gap-7 border-b border-[#EBEBE7] mb-7 text-[15px]">
         <button
           type="button"
           onClick={() => setMobileTab("body")}
-          className={`pb-2.5 border-b ${mobileTab === "body" ? "border-[#1F1F1D] text-[#1F1F1D] font-medium" : "border-transparent text-[#A3A39D]"}`}
+          className={`pb-3 border-b-2 ${mobileTab === "body" ? "border-[#1F1F1D] text-[#1F1F1D] font-medium" : "border-transparent text-[#A3A39D]"}`}
         >
           正文
         </button>
         <button
           type="button"
           onClick={() => setMobileTab("branches")}
-          className={`pb-2.5 border-b ${mobileTab === "branches" ? "border-[#1F1F1D] text-[#1F1F1D] font-medium" : "border-transparent text-[#A3A39D]"}`}
+          className={`pb-3 border-b-2 ${mobileTab === "branches" ? "border-[#1F1F1D] text-[#1F1F1D] font-medium" : "border-transparent text-[#A3A39D]"}`}
         >
-          衍生分支 <span className="mono text-[11px]">{branches.length}</span>
+          衍生分支 <span className="mono text-[13px]">{branches.length}</span>
         </button>
         <button
           type="button"
           onClick={() => setMobileTab("links")}
-          className={`pb-2.5 border-b ${mobileTab === "links" ? "border-[#1F1F1D] text-[#1F1F1D] font-medium" : "border-transparent text-[#A3A39D]"}`}
+          className={`pb-3 border-b-2 ${mobileTab === "links" ? "border-[#1F1F1D] text-[#1F1F1D] font-medium" : "border-transparent text-[#A3A39D]"}`}
         >
-          双向关联 <span className="mono text-[11px]">{links.length}</span>
+          双向关联 <span className="mono text-[13px]">{links.length}</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-10 lg:gap-14 items-start">
-        {/* Main Card Body */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-12 lg:gap-16 items-start">
         <div className={`md:col-span-7 ${mobileTab === "body" ? "block" : "hidden md:block"}`}>
           {incomingAnchor && card.parent_id && (
             <button
               type="button"
               onClick={() => goL3(card.parent_id!, card.category_id)}
-              className="mb-5 block text-left text-[12px] text-[#A3A39D] hover:text-[#1F1F1D]"
+              className="mb-6 block text-left text-[14px] text-[#A3A39D] hover:text-[#1F1F1D]"
             >
               <span className="mono text-[#B83B28]">← 源于上级</span>：“{incomingAnchor.quote_excerpt}”
             </button>
           )}
 
           {editing ? (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <input
                 value={draftTitle}
                 onChange={e => setDraftTitle(e.target.value)}
                 placeholder="无标题（可选）"
-                className="w-full text-[22px] md:text-[24px] font-medium text-[#1F1F1D] border-b border-[#EBEBE7] pb-2 focus:outline-none focus:border-[#1F1F1D]"
+                className="w-full text-[25px] md:text-[28px] font-medium text-[#1F1F1D] border-b border-[#EBEBE7] pb-2.5 focus:outline-none focus:border-[#1F1F1D]"
               />
               <textarea
                 rows={14}
@@ -340,9 +526,9 @@ export const L3CardWorkspace: React.FC = () => {
                 onChange={e => setDraftContent(e.target.value)}
                 onPaste={handlePasteImage}
                 placeholder="支持完整 Markdown、行内公式 $E=mc^2$、块级公式 $$...$$、表格、任务列表与图片…"
-                className="w-full p-4 bg-[#F5F5F4] rounded-[5px] mono text-[13px] leading-[1.85] text-[#1F1F1D] focus:outline-none"
+                className="w-full p-5 bg-[#F5F5F4] rounded-[6px] mono text-[15px] leading-[1.9] text-[#1F1F1D] focus:outline-none"
               />
-              <div className="flex items-center justify-between text-[12px] text-[#A3A39D]">
+              <div className="flex items-center justify-between text-[14px] text-[#A3A39D]">
                 <button type="button" onClick={() => fileInputRef.current?.click()} className="text-[#5E5E59] hover:text-[#1F1F1D]">
                   + 插入图片
                 </button>
@@ -353,48 +539,68 @@ export const L3CardWorkspace: React.FC = () => {
             </div>
           ) : (
             <article>
-              <div className="mono text-[12px] text-[#A3A39D] mb-2">
+              <div className="mono text-[14px] text-[#A3A39D] mb-2.5">
                 {card.zettel_id} · {card.updated_at.slice(0, 10)}
               </div>
-              <h1 className="text-[22px] md:text-[25px] font-normal tracking-tight text-[#1F1F1D] leading-[1.35] mb-6 md:mb-7">
+              <h1 className="text-[26px] md:text-[30px] font-normal tracking-tight text-[#1F1F1D] leading-[1.35] mb-7 md:mb-8">
                 {card.title || card.zettel_id}
               </h1>
               <div className="prose-paper">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkMath]}
                   rehypePlugins={[rehypeKatex]}
+                  urlTransform={allowCustomProtocols}
                   components={{
                     img: ({ src, alt }) => (
                       <AssetImage src={src} alt={alt} onZoom={(u, a) => setLightbox({ url: u, alt: a })} />
                     ),
+                    a: ({ href, children }) => {
+                      if (href && href.startsWith("zettel://")) {
+                        const targetId = href.slice("zettel://".length);
+                        const target = otherCards.find(x => x.id === targetId);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => target && goL3(target.id, target.category_id)}
+                            className="border-b border-dashed border-[#A3A39D] hover:border-[#1F1F1D] text-[#1F1F1D]"
+                          >
+                            {children}
+                          </button>
+                        );
+                      }
+                      return (
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {children}
+                        </a>
+                      );
+                    },
                   }}
                 >
-                  {cleanDisplayMd || "*暂无正文，点击「编辑」开始记录（支持 Markdown 与 LaTeX 公式）。*"}
+                  {cleanDisplayMd || "*暂无正文，点击「编辑」开始记录（支持 Markdown、LaTeX 公式与图片）。*"}
                 </ReactMarkdown>
               </div>
             </article>
           )}
         </div>
 
-        {/* Right Column on Desktop / Dedicated Tabs on Mobile */}
-        <aside className="md:col-span-5 space-y-10 md:pt-6">
+        <aside className="md:col-span-5 space-y-12 md:pt-7">
           <div className={mobileTab === "branches" ? "block" : "hidden md:block"}>{branchesBlock}</div>
           <div className={mobileTab === "links" ? "block" : "hidden md:block"}>{linksBlock}</div>
         </aside>
       </div>
 
-      {/* Mobile Sticky Bottom Action Bar (< md) */}
+      {/* Mobile Sticky Bottom Action Bar */}
       <div
-        className="flex md:hidden fixed bottom-0 inset-x-0 z-30 h-[52px] bg-white border-t border-[#EBEBE7] px-4 items-center justify-around text-[12px]"
+        className="flex md:hidden fixed bottom-0 inset-x-0 z-30 h-[60px] bg-white border-t border-[#EBEBE7] px-4 items-center justify-around text-[14px]"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <button type="button" onClick={handleSelectionBranch} className="text-[#B83B28] font-medium py-1.5 px-2">
+        <button type="button" onClick={handleSelectionBranch} className="text-[#B83B28] font-medium py-2 px-2.5">
           + 衍生分支
         </button>
-        <button type="button" onClick={handleSibling} className="text-[#5E5E59] py-1.5 px-2">
+        <button type="button" onClick={handleSibling} className="text-[#5E5E59] py-2 px-2.5">
           + 续写
         </button>
-        <button type="button" onClick={() => fileInputRef.current?.click()} className="text-[#5E5E59] py-1.5 px-2">
+        <button type="button" onClick={() => fileInputRef.current?.click()} className="text-[#5E5E59] py-2 px-2.5">
           插图
         </button>
         <button
@@ -404,19 +610,24 @@ export const L3CardWorkspace: React.FC = () => {
             if (editing) void handleSave();
             else setEditing(true);
           }}
-          className="text-[#1F1F1D] font-medium py-1.5 px-2"
+          className="text-[#1F1F1D] font-medium py-2 px-2.5"
         >
           {editing ? "保存" : "编辑"}
         </button>
       </div>
 
-      {/* Minimal Image Lightbox */}
       {lightbox && (
         <div
           onClick={() => setLightbox(null)}
           className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-white/95 cursor-zoom-out"
         >
           <img src={lightbox.url} alt={lightbox.alt} className="max-h-[82vh] max-w-full border border-[#EBEBE7] rounded-[2px]" />
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="fixed bottom-20 md:bottom-7 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-[4px] bg-[#1F1F1D] text-white text-[14px]">
+          {toastMsg}
         </div>
       )}
     </div>

@@ -7,7 +7,7 @@ import { SearchModal } from "./components/SearchModal";
 import { IndexDrawer } from "./components/IndexDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { useAppStore } from "./store/useAppStore";
-import { registerMutationListener, seedStarterDataIfEmpty } from "./db/repositories";
+import { registerMutationListener } from "./db/repositories";
 import { scheduleAutoSync, setSyncStatusHandler, syncNow } from "./db/syncEngine";
 import { bindMobileLifecycle } from "./utils/platform";
 
@@ -21,10 +21,8 @@ export function App() {
     });
     registerMutationListener(() => void scheduleAutoSync());
 
-    void seedStarterDataIfEmpty().then(() => {
-      bumpRevision();
-      setTimeout(() => void syncNow(), 600);
-    });
+    // Initial silent sync if token is already configured
+    setTimeout(() => void syncNow(), 500);
 
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

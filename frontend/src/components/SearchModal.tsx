@@ -29,20 +29,20 @@ export const SearchModal: React.FC = () => {
       className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-white/85 backdrop-blur-[2px]"
       onClick={e => e.target === e.currentTarget && setSearchOpen(false)}
     >
-      <div className="w-full max-w-[540px] bg-white border border-[#EBEBE7] rounded-[6px] shadow-[0_10px_36px_rgba(0,0,0,0.06)] overflow-hidden">
-        <div className="flex items-center gap-3 px-4 h-[48px] border-b border-[#EBEBE7]">
+      <div className="w-full max-w-[600px] bg-white border border-[#EBEBE7] rounded-[6px] shadow-[0_10px_36px_rgba(0,0,0,0.06)] overflow-hidden">
+        <div className="flex items-center gap-3.5 px-5 h-[56px] border-b border-[#EBEBE7]">
           <input
             autoFocus
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="搜索卢曼编号、标题或正文…"
-            className="w-full bg-transparent text-[14px] text-[#1F1F1D] placeholder:text-[#A3A39D] focus:outline-none"
+            className="w-full bg-transparent text-[16px] text-[#1F1F1D] placeholder:text-[#A3A39D] focus:outline-none"
           />
-          <button type="button" onClick={() => setSearchOpen(false)} className="mono text-[11px] text-[#A3A39D]">
+          <button type="button" onClick={() => setSearchOpen(false)} className="mono text-[13px] text-[#A3A39D] hover:text-[#1F1F1D]">
             esc
           </button>
         </div>
-        <div className="max-h-[360px] overflow-y-auto py-1">
+        <div className="max-h-[400px] overflow-y-auto py-1.5">
           {hits.map(c => (
             <button
               key={c.id}
@@ -51,14 +51,14 @@ export const SearchModal: React.FC = () => {
                 setSearchOpen(false);
                 goL3(c.id, c.category_id);
               }}
-              className="w-full text-left px-4 py-3 hover:bg-[#F8F8F7] flex items-baseline gap-3"
+              className="w-full text-left px-5 py-3.5 hover:bg-[#F8F8F7] flex items-baseline gap-3.5"
             >
-              <span className="mono text-[11px] text-[#A3A39D] w-[62px] shrink-0">{c.zettel_id}</span>
-              <span className="text-[13px] text-[#1F1F1D] truncate flex-1">{c.title || c.zettel_id}</span>
-              <span className="text-[12px] text-[#D0D0CA]">→</span>
+              <span className="mono text-[13px] text-[#A3A39D] w-[76px] shrink-0">{c.zettel_id}</span>
+              <span className="text-[15px] text-[#1F1F1D] truncate flex-1">{c.title || c.zettel_id}</span>
+              <span className="text-[14px] text-[#D0D0CA]">→</span>
             </button>
           ))}
-          {hits.length === 0 && <div className="py-10 text-center text-[13px] text-[#A3A39D]">无匹配结果</div>}
+          {hits.length === 0 && <div className="py-12 text-center text-[15px] text-[#A3A39D]">无匹配结果</div>}
         </div>
       </div>
     </div>

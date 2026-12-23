@@ -1,5 +1,5 @@
 import { db, getMeta } from "./dexie";
-import { newUuid } from "./repositories";
+import { newUuid, triggerMutationCallback } from "./repositories";
 
 const objectUrlCache = new Map<string, string>();
 
@@ -11,26 +11,31 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
 }
 
 async function compressImageIfNeeded(file: File): Promise<{ blob: Blob; width: number; height: number; mime: string }> {
-  if (file.type === "image/gif") {
-    return { blob: file, width: 0, height: 0, mime: file.type };
+  if (file.type === "image/gif" || typeof createImageBitmap === "undefined") {
+    return { blob: file, width: 0, height: 0, mime: file.type || "image/png" };
   }
-  const bitmap = await createImageBitmap(file);
-  const maxWidth = 1920;
-  let w = bitmap.width;
-  let h = bitmap.height;
-  if (w > maxWidth) {
-    h = Math.round((h * maxWidth) / w);
-    w = maxWidth;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxWidth = 1920;
+    let w = bitmap.width;
+    let h = bitmap.height;
+    if (w > maxWidth) {
+      h = Math.round((h * maxWidth) / w);
+      w = maxWidth;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { blob: file, width: w, height: h, mime: file.type || "image/png" };
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    const blob = await new Promise<Blob>((resolve) =>
+      canvas.toBlob(b => resolve(b || file), "image/webp", 0.85)
+    );
+    return { blob, width: w, height: h, mime: blob.type || "image/webp" };
+  } catch {
+    return { blob: file, width: 0, height: 0, mime: file.type || "image/png" };
   }
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(bitmap, 0, 0, w, h);
-  const blob = await new Promise<Blob>((resolve) =>
-    canvas.toBlob(b => resolve(b || file), "image/webp", 0.85)
-  );
-  return { blob, width: w, height: h, mime: blob.type || "image/webp" };
 }
 
 export async function saveLocalImage(file: File): Promise<string> {
@@ -40,6 +45,11 @@ export async function saveLocalImage(file: File): Promise<string> {
 
   const existing = await db.attachments.where("sha256").equals(sha).first();
   if (existing && !existing.deleted_at) {
+    const hasBlob = await db.attachment_blobs.get(existing.id);
+    if (!hasBlob) {
+      await db.attachment_blobs.put({ id: existing.id, blob, uploaded: false });
+      triggerMutationCallback();
+    }
     return existing.id;
   }
 
@@ -59,6 +69,7 @@ export async function saveLocalImage(file: File): Promise<string> {
     deleted_at: null,
   });
   await db.attachment_blobs.put({ id, blob, uploaded: false });
+  triggerMutationCallback();
   return id;
 }
 
@@ -77,15 +88,19 @@ export async function resolveAssetUrl(attachmentId: string): Promise<string | nu
   if (!token) return null;
 
   const base = serverUrl.replace(/\/$/, "");
-  const res = await fetch(`${base}/api/attachments/${attachmentId}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return null;
-  const blob = await res.blob();
-  await db.attachment_blobs.put({ id: attachmentId, blob, uploaded: true });
-  const url = URL.createObjectURL(blob);
-  objectUrlCache.set(attachmentId, url);
-  return url;
+  try {
+    const res = await fetch(`${base}/api/attachments/${attachmentId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    await db.attachment_blobs.put({ id: attachmentId, blob, uploaded: true });
+    const url = URL.createObjectURL(blob);
+    objectUrlCache.set(attachmentId, url);
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 export async function uploadPendingImages(baseUrl: string, token: string): Promise<void> {

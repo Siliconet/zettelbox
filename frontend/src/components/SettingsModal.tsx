@@ -50,42 +50,42 @@ export const SettingsModal: React.FC = () => {
       className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-white/85 backdrop-blur-[2px]"
       onClick={e => e.target === e.currentTarget && setSettingsOpen(false)}
     >
-      <div className="w-full max-w-[540px] bg-white border border-[#EBEBE7] rounded-[6px] shadow-[0_10px_36px_rgba(0,0,0,0.06)] p-6 space-y-6">
-        <div className="flex items-center justify-between border-b border-[#EBEBE7] pb-3">
-          <span className="text-[14px] font-medium">设置与数据管理</span>
-          <button type="button" onClick={() => setSettingsOpen(false)} className="text-[12px] text-[#A3A39D] hover:text-[#1F1F1D]">
+      <div className="w-full max-w-[580px] bg-white border border-[#EBEBE7] rounded-[6px] shadow-[0_10px_36px_rgba(0,0,0,0.06)] p-7 space-y-7">
+        <div className="flex items-center justify-between border-b border-[#EBEBE7] pb-3.5">
+          <span className="text-[16px] font-medium">设置与数据管理</span>
+          <button type="button" onClick={() => setSettingsOpen(false)} className="text-[14px] text-[#A3A39D] hover:text-[#1F1F1D]">
             关闭
           </button>
         </div>
 
-        <div className="space-y-4 text-[13px]">
+        <div className="space-y-5 text-[15px]">
           <div>
-            <label className="block text-[11px] text-[#A3A39D] mb-1">Ubuntu 服务器地址（Web 同域可留空）</label>
+            <label className="block text-[13px] text-[#A3A39D] mb-1.5">Ubuntu 服务器地址（Web 同域可留空）</label>
             <input
               value={serverUrl}
               onChange={e => setServerUrl(e.target.value)}
               placeholder="https://zettel.example.com"
-              className="w-full pb-1.5 border-b border-[#EBEBE7] focus:border-[#1F1F1D] mono text-[12px] focus:outline-none"
+              className="w-full pb-2 border-b border-[#EBEBE7] focus:border-[#1F1F1D] mono text-[14px] focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-[#A3A39D] mb-1">Personal Access Token</label>
+            <label className="block text-[13px] text-[#A3A39D] mb-1.5">Personal Access Token</label>
             <input
               type="password"
               value={token}
               onChange={e => setToken(e.target.value)}
               placeholder="输入服务器 .env 中配置的 ZETTEL_ACCESS_TOKEN"
-              className="w-full pb-1.5 border-b border-[#EBEBE7] focus:border-[#1F1F1D] mono text-[12px] focus:outline-none"
+              className="w-full pb-2 border-b border-[#EBEBE7] focus:border-[#1F1F1D] mono text-[14px] focus:outline-none"
             />
           </div>
           <div className="flex items-center justify-between pt-1">
             <span className="text-[#5E5E59]">自动静默同步</span>
-            <button type="button" onClick={() => setAutoSync(v => !v)} className="mono text-[12px] text-[#1F1F1D]">
+            <button type="button" onClick={() => setAutoSync(v => !v)} className="mono text-[14px] text-[#1F1F1D]">
               {autoSync ? "[ 开启 ]" : "[ 关闭 ]"}
             </button>
           </div>
-          <div className="flex items-center justify-end gap-4 pt-2">
-            <button type="button" onClick={saveSyncConfig} className="text-[12px] text-[#5E5E59] hover:text-[#1F1F1D]">
+          <div className="flex items-center justify-end gap-5 pt-2">
+            <button type="button" onClick={saveSyncConfig} className="text-[14px] text-[#5E5E59] hover:text-[#1F1F1D]">
               保存配置
             </button>
             <button
@@ -95,30 +95,30 @@ export const SettingsModal: React.FC = () => {
                 await syncNow();
                 bumpRevision();
               }}
-              className="text-[12px] font-medium text-[#1F1F1D]"
+              className="text-[14px] font-medium text-[#1F1F1D]"
             >
               立即手动同步 →
             </button>
           </div>
         </div>
 
-        <div className="border-t border-[#EBEBE7] pt-5 space-y-3 text-[13px]">
-          <div className="flex items-center justify-between">
+        <div className="border-t border-[#EBEBE7] pt-6 space-y-4 text-[15px]">
+          <div className="flex items-center justify-between gap-4">
             <span>全量打包导出（.zip 含 Markdown 与图片）</span>
-            <button type="button" onClick={handleExport} className="font-medium text-[#1F1F1D]">
+            <button type="button" onClick={handleExport} className="font-medium text-[#1F1F1D] shrink-0">
               导出 →
             </button>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-4">
             <span>从备份包（.zip）安全合并导入</span>
-            <label className="text-[#5E5E59] hover:text-[#1F1F1D] cursor-pointer">
+            <label className="text-[#5E5E59] hover:text-[#1F1F1D] cursor-pointer shrink-0">
               选择文件 →
               <input type="file" accept=".zip" onChange={handleImport} className="hidden" />
             </label>
           </div>
         </div>
 
-        {notice && <div className="mono text-[12px] text-[#2F6F4E]">{notice}</div>}
+        {notice && <div className="mono text-[14px] text-[#2F6F4E]">{notice}</div>}
       </div>
     </div>
   );
