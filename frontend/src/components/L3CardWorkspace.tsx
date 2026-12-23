@@ -17,6 +17,50 @@ import { compareZettelId } from "../core/folgezettel";
 import { useAppStore } from "../store/useAppStore";
 import type { Card, CardAnchor, Category } from "../core/types";
 
+interface SavedDraft {
+  title: string;
+  content: string;
+  savedAt: number;
+}
+
+const DRAFT_KEY_PREFIX = "zettelbox_draft_";
+
+function readDraft(cardId: string): SavedDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY_PREFIX + cardId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedDraft;
+    if (typeof parsed.title === "string" && typeof parsed.content === "string") {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(cardId: string, title: string, content: string): SavedDraft | null {
+  try {
+    const payload: SavedDraft = { title, content, savedAt: Date.now() };
+    localStorage.setItem(DRAFT_KEY_PREFIX + cardId, JSON.stringify(payload));
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function clearDraft(cardId: string): void {
+  try {
+    localStorage.removeItem(DRAFT_KEY_PREFIX + cardId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatClock(ts: number): string {
+  return new Date(ts).toTimeString().slice(0, 5);
+}
+
 function allowCustomProtocols(url: string): string {
   if (url.startsWith("asset://") || url.startsWith("zettel://")) {
     return url;
@@ -89,6 +133,8 @@ export const L3CardWorkspace: React.FC = () => {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
+  const [savedDraftInfo, setSavedDraftInfo] = useState<SavedDraft | null>(null);
+  const [draftStatusText, setDraftStatusText] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [mobileTab, setMobileTab] = useState<"body" | "branches" | "links">("body");
   const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
@@ -101,17 +147,101 @@ export const L3CardWorkspace: React.FC = () => {
   const [linkNote, setLinkNote] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadedCardIdRef = useRef<string | null>(null);
+  const latestDraftRef = useRef<{
+    cardId: string | null;
+    editing: boolean;
+    title: string;
+    content: string;
+    origTitle: string;
+    origContent: string;
+  }>({
+    cardId: null,
+    editing: false,
+    title: "",
+    content: "",
+    origTitle: "",
+    origContent: "",
+  });
+
+  latestDraftRef.current = {
+    cardId: card?.id ?? null,
+    editing,
+    title: draftTitle,
+    content: draftContent,
+    origTitle: card?.title ?? "",
+    origContent: card?.content ?? "",
+  };
 
   function showToast(msg: string) {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(""), 2200);
   }
 
+  function flushDraftNow() {
+    const cur = latestDraftRef.current;
+    if (!cur.cardId || !cur.editing) return;
+    if (cur.title !== cur.origTitle || cur.content !== cur.origContent) {
+      const saved = writeDraft(cur.cardId, cur.title, cur.content);
+      if (saved) {
+        setSavedDraftInfo(saved);
+        setDraftStatusText(`草稿已自动保存 ${formatClock(saved.savedAt)}`);
+      }
+    } else {
+      clearDraft(cur.cardId);
+      setSavedDraftInfo(null);
+      setDraftStatusText("");
+    }
+  }
+
+  // Synchronously flush draft when app goes to background, page hides, or workspace unmounts
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushDraftNow();
+    };
+    const onPageHide = () => flushDraftNow();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      flushDraftNow();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, []);
+
+  // Debounced auto-save draft while typing (400ms)
+  useEffect(() => {
+    if (!editing || !card) return;
+    const isDirty = draftTitle !== card.title || draftContent !== card.content;
+    if (!isDirty) {
+      clearDraft(card.id);
+      setSavedDraftInfo(null);
+      setDraftStatusText("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      const saved = writeDraft(card.id, draftTitle, draftContent);
+      if (saved) {
+        setSavedDraftInfo(saved);
+        setDraftStatusText(`草稿已自动保存 ${formatClock(saved.savedAt)}`);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [editing, card, draftTitle, draftContent]);
+
   useEffect(() => {
     if (!activeCardId) return;
+    // If switching away from another card while editing, flush its draft first
+    if (loadedCardIdRef.current && loadedCardIdRef.current !== activeCardId) {
+      flushDraftNow();
+    }
+    const isCardSwitch = loadedCardIdRef.current !== activeCardId;
+    loadedCardIdRef.current = activeCardId;
+
+    let cancelled = false;
     void (async () => {
       const c = await db.cards.get(activeCardId);
-      if (!c) return;
+      if (!c || cancelled) return;
       const category = await db.categories.get(c.category_id);
       const chain: Card[] = [];
       let cur: Card | undefined = c;
@@ -138,6 +268,7 @@ export const L3CardWorkspace: React.FC = () => {
         const s = cardMap.get(l.source_card_id);
         if (s) resolvedLinks.push({ linkId: l.id, card: s, note: l.relation_note, dir: "in" });
       }
+      if (cancelled) return;
 
       setCard(c);
       setCat(category || null);
@@ -147,12 +278,40 @@ export const L3CardWorkspace: React.FC = () => {
       setIncomingAnchor(inAnchor);
       setLinks(resolvedLinks);
       setOtherCards(allActive.filter(x => x.id !== c.id));
-      setDraftTitle(c.title);
-      setDraftContent(c.content);
-      setEditing(false);
-      setConfirmDelete(false);
-      setAddingLink(false);
+
+      const existingDraft = readDraft(c.id);
+      const hasValidDraft =
+        existingDraft !== null &&
+        (existingDraft.title !== c.title || existingDraft.content !== c.content);
+
+      // Only reset editing/form state when switching to a DIFFERENT card.
+      // Background syncs (revision bumps) must NEVER kick the user out of edit mode or overwrite their input.
+      if (isCardSwitch) {
+        setEditing(false);
+        setConfirmDelete(false);
+        setAddingLink(false);
+        setMobileTab("body");
+        if (hasValidDraft && existingDraft) {
+          setSavedDraftInfo(existingDraft);
+          setDraftTitle(existingDraft.title);
+          setDraftContent(existingDraft.content);
+          setDraftStatusText(`草稿已自动保存 ${formatClock(existingDraft.savedAt)}`);
+        } else {
+          if (existingDraft) clearDraft(c.id);
+          setSavedDraftInfo(null);
+          setDraftTitle(c.title);
+          setDraftContent(c.content);
+          setDraftStatusText("");
+        }
+      } else if (!latestDraftRef.current.editing && !hasValidDraft) {
+        setDraftTitle(c.title);
+        setDraftContent(c.content);
+      }
     })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeCardId, revision]);
 
   if (!card || !cat) return null;
@@ -166,8 +325,38 @@ export const L3CardWorkspace: React.FC = () => {
   const effectiveLinkTargetId =
     filteredLinkCandidates.some(c => c.id === linkTargetId) ? linkTargetId : filteredLinkCandidates[0]?.id || "";
 
+  function enterEditMode() {
+    const existing = readDraft(card!.id);
+    if (existing && (existing.title !== card!.title || existing.content !== card!.content)) {
+      setDraftTitle(existing.title);
+      setDraftContent(existing.content);
+      setSavedDraftInfo(existing);
+      setDraftStatusText(`已恢复草稿 ${formatClock(existing.savedAt)}`);
+      showToast("已恢复未保存草稿");
+    } else {
+      setDraftTitle(card!.title);
+      setDraftContent(card!.content);
+      setDraftStatusText("");
+    }
+    setMobileTab("body");
+    setEditing(true);
+  }
+
+  function handleDiscardDraft() {
+    clearDraft(card!.id);
+    setSavedDraftInfo(null);
+    setDraftTitle(card!.title);
+    setDraftContent(card!.content);
+    setDraftStatusText("");
+    setEditing(false);
+    showToast("已丢弃草稿");
+  }
+
   async function handleSave() {
     await updateCard(card!.id, { title: draftTitle.trim(), content: draftContent });
+    clearDraft(card!.id);
+    setSavedDraftInfo(null);
+    setDraftStatusText("");
     setEditing(false);
     bumpRevision();
   }
@@ -445,6 +634,7 @@ export const L3CardWorkspace: React.FC = () => {
                 onClick={async () => {
                   const parentId = card.parent_id;
                   const catId = card.category_id;
+                  clearDraft(card.id);
                   await deleteCard(card.id);
                   bumpRevision();
                   if (parentId) goL3(parentId, catId);
@@ -465,7 +655,7 @@ export const L3CardWorkspace: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => (editing ? void handleSave() : setEditing(true))}
+                onClick={() => (editing ? void handleSave() : enterEditMode())}
                 className="text-[14px] text-[#1F1F1D] font-medium md:font-normal md:text-[#A3A39D] md:hover:text-[#1F1F1D]"
               >
                 {editing ? "保存" : "编辑"}
@@ -512,6 +702,22 @@ export const L3CardWorkspace: React.FC = () => {
             </button>
           )}
 
+          {!editing && savedDraftInfo && (
+            <div className="mb-6 px-4 py-3 bg-[#F5F5F4] rounded-[5px] flex flex-wrap items-center justify-between gap-3 text-[14px]">
+              <span className="text-[#5E5E59]">
+                发现未保存草稿 <span className="mono text-[13px] text-[#A3A39D]">({formatClock(savedDraftInfo.savedAt)})</span>
+              </span>
+              <div className="flex items-center gap-4">
+                <button type="button" onClick={enterEditMode} className="font-medium text-[#1F1F1D]">
+                  继续编辑 →
+                </button>
+                <button type="button" onClick={handleDiscardDraft} className="text-[#A3A39D] hover:text-[#B83B28]">
+                  丢弃
+                </button>
+              </div>
+            </div>
+          )}
+
           {editing ? (
             <div className="space-y-5">
               <input
@@ -528,13 +734,23 @@ export const L3CardWorkspace: React.FC = () => {
                 placeholder="支持完整 Markdown、行内公式 $E=mc^2$、块级公式 $$...$$、表格、任务列表与图片…"
                 className="w-full p-5 bg-[#F5F5F4] rounded-[6px] mono text-[15px] leading-[1.9] text-[#1F1F1D] focus:outline-none"
               />
-              <div className="flex items-center justify-between text-[14px] text-[#A3A39D]">
-                <button type="button" onClick={() => fileInputRef.current?.click()} className="text-[#5E5E59] hover:text-[#1F1F1D]">
-                  + 插入图片
-                </button>
-                <button type="button" onClick={handleSave} className="text-[#1F1F1D] font-medium">
-                  保存预览 →
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-[14px] text-[#A3A39D]">
+                <div className="flex items-center gap-4">
+                  <button type="button" onClick={() => fileInputRef.current?.click()} className="text-[#5E5E59] hover:text-[#1F1F1D]">
+                    + 插入图片
+                  </button>
+                  {draftStatusText && <span className="mono text-[13px] text-[#A3A39D]">{draftStatusText}</span>}
+                </div>
+                <div className="flex items-center gap-4">
+                  {savedDraftInfo && (
+                    <button type="button" onClick={handleDiscardDraft} className="text-[#A3A39D] hover:text-[#B83B28]">
+                      丢弃草稿
+                    </button>
+                  )}
+                  <button type="button" onClick={handleSave} className="text-[#1F1F1D] font-medium">
+                    保存预览 →
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -606,9 +822,8 @@ export const L3CardWorkspace: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setMobileTab("body");
             if (editing) void handleSave();
-            else setEditing(true);
+            else enterEditMode();
           }}
           className="text-[#1F1F1D] font-medium py-2 px-2.5"
         >

@@ -22,11 +22,6 @@ export const L2CardList: React.FC = () => {
       const c = await db.categories.get(activeCatId);
       const list = await db.cards.where("category_id").equals(activeCatId).filter(x => !x.deleted_at).toArray();
       setCat(c || null);
-      if (c) {
-        setEditCode(c.code);
-        setEditName(c.name);
-        setEditDesc(c.description);
-      }
       setCards(list);
     })();
   }, [activeCatId, revision]);
@@ -47,6 +42,15 @@ export const L2CardList: React.FC = () => {
     goL3(created.id, created.category_id);
   }
 
+  function toggleEditCat() {
+    if (!editingCat && cat) {
+      setEditCode(cat.code);
+      setEditName(cat.name);
+      setEditDesc(cat.description);
+    }
+    setEditingCat(v => !v);
+  }
+
   async function handleSaveCat(e: React.FormEvent) {
     e.preventDefault();
     if (!editCode.trim() || !editName.trim()) return;
@@ -65,7 +69,7 @@ export const L2CardList: React.FC = () => {
           <span>/</span>
           <span className="mono">{cat.code}</span>
         </div>
-        <button type="button" onClick={() => setEditingCat(v => !v)} className="hover:text-[#1F1F1D] py-1">
+        <button type="button" onClick={toggleEditCat} className="hover:text-[#1F1F1D] py-1">
           {editingCat ? "取消" : "编辑抽屉"}
         </button>
       </div>
