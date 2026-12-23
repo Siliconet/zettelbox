@@ -20,6 +20,7 @@ import type { Card, CardAnchor, Category } from "../core/types";
 interface SavedDraft {
   title: string;
   content: string;
+  baseVersion: number;
   savedAt: number;
 }
 
@@ -29,9 +30,14 @@ function readDraft(cardId: string): SavedDraft | null {
   try {
     const raw = localStorage.getItem(DRAFT_KEY_PREFIX + cardId);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedDraft;
+    const parsed = JSON.parse(raw) as Partial<SavedDraft>;
     if (typeof parsed.title === "string" && typeof parsed.content === "string") {
-      return parsed;
+      return {
+        title: parsed.title,
+        content: parsed.content,
+        baseVersion: typeof parsed.baseVersion === "number" ? parsed.baseVersion : 0,
+        savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : Date.now(),
+      };
     }
     return null;
   } catch {
@@ -39,9 +45,9 @@ function readDraft(cardId: string): SavedDraft | null {
   }
 }
 
-function writeDraft(cardId: string, title: string, content: string): SavedDraft | null {
+function writeDraft(cardId: string, title: string, content: string, baseVersion: number): SavedDraft | null {
   try {
-    const payload: SavedDraft = { title, content, savedAt: Date.now() };
+    const payload: SavedDraft = { title, content, baseVersion, savedAt: Date.now() };
     localStorage.setItem(DRAFT_KEY_PREFIX + cardId, JSON.stringify(payload));
     return payload;
   } catch {
@@ -133,6 +139,7 @@ export const L3CardWorkspace: React.FC = () => {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
+  const [draftBaseVersion, setDraftBaseVersion] = useState<number>(0);
   const [savedDraftInfo, setSavedDraftInfo] = useState<SavedDraft | null>(null);
   const [draftStatusText, setDraftStatusText] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -153,6 +160,7 @@ export const L3CardWorkspace: React.FC = () => {
     editing: boolean;
     title: string;
     content: string;
+    baseVersion: number;
     origTitle: string;
     origContent: string;
   }>({
@@ -160,6 +168,7 @@ export const L3CardWorkspace: React.FC = () => {
     editing: false,
     title: "",
     content: "",
+    baseVersion: 0,
     origTitle: "",
     origContent: "",
   });
@@ -169,20 +178,21 @@ export const L3CardWorkspace: React.FC = () => {
     editing,
     title: draftTitle,
     content: draftContent,
+    baseVersion: draftBaseVersion,
     origTitle: card?.title ?? "",
     origContent: card?.content ?? "",
   };
 
   function showToast(msg: string) {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 2200);
+    setTimeout(() => setToastMsg(""), 2800);
   }
 
   function flushDraftNow() {
     const cur = latestDraftRef.current;
     if (!cur.cardId || !cur.editing) return;
     if (cur.title !== cur.origTitle || cur.content !== cur.origContent) {
-      const saved = writeDraft(cur.cardId, cur.title, cur.content);
+      const saved = writeDraft(cur.cardId, cur.title, cur.content, cur.baseVersion);
       if (saved) {
         setSavedDraftInfo(saved);
         setDraftStatusText(`草稿已自动保存 ${formatClock(saved.savedAt)}`);
@@ -220,14 +230,14 @@ export const L3CardWorkspace: React.FC = () => {
       return;
     }
     const timer = setTimeout(() => {
-      const saved = writeDraft(card.id, draftTitle, draftContent);
+      const saved = writeDraft(card.id, draftTitle, draftContent, draftBaseVersion);
       if (saved) {
         setSavedDraftInfo(saved);
         setDraftStatusText(`草稿已自动保存 ${formatClock(saved.savedAt)}`);
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [editing, card, draftTitle, draftContent]);
+  }, [editing, card, draftTitle, draftContent, draftBaseVersion]);
 
   useEffect(() => {
     if (!activeCardId) return;
@@ -241,14 +251,19 @@ export const L3CardWorkspace: React.FC = () => {
     let cancelled = false;
     void (async () => {
       const c = await db.cards.get(activeCardId);
-      if (!c || cancelled) return;
+      if (!c || c.deleted_at || cancelled) return;
       const category = await db.categories.get(c.category_id);
+
+      // Walk ancestor chain safely, stopping at deleted ancestors or cycles
       const chain: Card[] = [];
+      const visited = new Set<string>();
       let cur: Card | undefined = c;
-      while (cur) {
+      while (cur && !cur.deleted_at && !visited.has(cur.id)) {
+        visited.add(cur.id);
         chain.unshift(cur);
         cur = cur.parent_id ? await db.cards.get(cur.parent_id) : undefined;
       }
+
       const allActive = (await db.cards.filter(x => !x.deleted_at).toArray()).sort((a, b) =>
         compareZettelId(a.zettel_id, b.zettel_id)
       );
@@ -295,17 +310,20 @@ export const L3CardWorkspace: React.FC = () => {
           setSavedDraftInfo(existingDraft);
           setDraftTitle(existingDraft.title);
           setDraftContent(existingDraft.content);
+          setDraftBaseVersion(existingDraft.baseVersion);
           setDraftStatusText(`草稿已自动保存 ${formatClock(existingDraft.savedAt)}`);
         } else {
           if (existingDraft) clearDraft(c.id);
           setSavedDraftInfo(null);
           setDraftTitle(c.title);
           setDraftContent(c.content);
+          setDraftBaseVersion(c.version);
           setDraftStatusText("");
         }
       } else if (!latestDraftRef.current.editing && !hasValidDraft) {
         setDraftTitle(c.title);
         setDraftContent(c.content);
+        setDraftBaseVersion(c.version);
       }
     })();
 
@@ -330,12 +348,14 @@ export const L3CardWorkspace: React.FC = () => {
     if (existing && (existing.title !== card!.title || existing.content !== card!.content)) {
       setDraftTitle(existing.title);
       setDraftContent(existing.content);
+      setDraftBaseVersion(existing.baseVersion);
       setSavedDraftInfo(existing);
       setDraftStatusText(`已恢复草稿 ${formatClock(existing.savedAt)}`);
       showToast("已恢复未保存草稿");
     } else {
       setDraftTitle(card!.title);
       setDraftContent(card!.content);
+      setDraftBaseVersion(card!.version);
       setDraftStatusText("");
     }
     setMobileTab("body");
@@ -347,18 +367,26 @@ export const L3CardWorkspace: React.FC = () => {
     setSavedDraftInfo(null);
     setDraftTitle(card!.title);
     setDraftContent(card!.content);
+    setDraftBaseVersion(card!.version);
     setDraftStatusText("");
     setEditing(false);
     showToast("已丢弃草稿");
   }
 
   async function handleSave() {
-    await updateCard(card!.id, { title: draftTitle.trim(), content: draftContent });
+    const res = await updateCard(
+      card!.id,
+      { title: draftTitle.trim(), content: draftContent },
+      draftBaseVersion
+    );
     clearDraft(card!.id);
     setSavedDraftInfo(null);
     setDraftStatusText("");
     setEditing(false);
     bumpRevision();
+    if (res.conflictCopy) {
+      showToast(`远端已更新，已将草稿另存为分支 ${res.conflictCopy.zettel_id}`);
+    }
   }
 
   async function insertImageFile(file: File) {
@@ -720,6 +748,11 @@ export const L3CardWorkspace: React.FC = () => {
 
           {editing ? (
             <div className="space-y-5">
+              {card.version > draftBaseVersion && (
+                <div className="px-4 py-2.5 bg-[#F5F5F4] rounded-[5px] text-[13px] text-[#A16207]">
+                  提示：另一台设备刚刚更新了此卡（v{card.version}）。保存时将保留远端版本，并把你的当前草稿另存为冲突分支。
+                </div>
+              )}
               <input
                 value={draftTitle}
                 onChange={e => setDraftTitle(e.target.value)}

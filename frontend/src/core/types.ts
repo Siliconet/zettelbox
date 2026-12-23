@@ -73,6 +73,7 @@ export interface PendingChange {
   table: SyncTable;
   id: string;
   base_version: number;
+  change_rev?: number; // Monotonic local revision to prevent in-flight push races
   queued_at: string;
 }
 

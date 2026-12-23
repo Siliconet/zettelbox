@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { getMeta, setMeta } from "../db/dexie";
+import { newUuid } from "../db/repositories";
 import { syncNow } from "../db/syncEngine";
 import { exportAllDataToZip, importDataFromZip } from "../db/exportImport";
 import { triggerBrowserDownload } from "../utils/platform";
@@ -25,10 +26,19 @@ export const SettingsModal: React.FC = () => {
   if (!settingsOpen) return null;
 
   async function saveSyncConfig() {
-    await setMeta("server_url", serverUrl.trim());
+    const prevServerUrl = (await getMeta("server_url", "")).replace(/\/$/, "");
+    const nextServerUrl = serverUrl.trim().replace(/\/$/, "");
+    await setMeta("server_url", nextServerUrl);
     await setMeta("access_token", token.trim());
     await setMeta("auto_sync", autoSync ? "true" : "false");
-    setNotice("已保存同步配置");
+
+    if (prevServerUrl !== nextServerUrl) {
+      await setMeta("last_server_seq", "0");
+      await setMeta("client_id", newUuid());
+      setNotice("已保存配置并重置同步游标（检测到服务器地址变更）");
+    } else {
+      setNotice("已保存同步配置");
+    }
   }
 
   async function handleExport() {
@@ -48,7 +58,7 @@ export const SettingsModal: React.FC = () => {
     try {
       const stats = await importDataFromZip(file, "merge");
       bumpRevision();
-      setNotice(`导入完成：${stats.cards || 0} 张卡片，${stats.attachments || 0} 张图片`);
+      setNotice(`导入完成：${stats.cards || 0} 张卡片，${stats.attachments || 0} 张图片（已加入同步队列）`);
     } catch (err) {
       setNotice(`导入失败：${err instanceof Error ? err.message : "文件格式无效"}`);
     }

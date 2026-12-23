@@ -8,7 +8,7 @@ import { IndexDrawer } from "./components/IndexDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { useAppStore } from "./store/useAppStore";
 import { registerMutationListener } from "./db/repositories";
-import { scheduleAutoSync, setSyncStatusHandler, syncNow } from "./db/syncEngine";
+import { scheduleAutoSync, setSyncStatusHandler, syncIfAutoEnabled } from "./db/syncEngine";
 import { bindMobileLifecycle } from "./utils/platform";
 
 export function App() {
@@ -21,8 +21,8 @@ export function App() {
     });
     registerMutationListener(() => void scheduleAutoSync());
 
-    // Initial silent sync if token is already configured
-    setTimeout(() => void syncNow(), 500);
+    // Initial silent sync only if auto_sync is enabled
+    setTimeout(() => void syncIfAutoEnabled(), 500);
 
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -46,11 +46,11 @@ export function App() {
         if (st.view === "L2") { goL1(); return true; }
         return false;
       },
-      () => void syncNow()
+      () => void syncIfAutoEnabled()
     );
 
     const poll = setInterval(() => {
-      if (document.visibilityState === "visible") void syncNow();
+      if (document.visibilityState === "visible") void syncIfAutoEnabled();
     }, 60000);
 
     return () => {

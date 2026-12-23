@@ -3,7 +3,6 @@ import os
 import tempfile
 import unittest
 import zipfile
-from pathlib import Path
 from fastapi.testclient import TestClient
 
 # Point backend to an isolated temp directory before importing app
@@ -102,7 +101,47 @@ class ZettelBoxBackendTests(unittest.TestCase):
         self.assertEqual(len(res["conflicts"]), 1)
         self.assertEqual(res["conflicts"][0]["server_record"]["content"], "设备A更新后的内容")
 
-    def test_03_attachment_upload_download_and_archive_roundtrip(self):
+    def test_03_interleaved_push_does_not_skip_other_device(self):
+        now = "2026-12-23T08:00:00Z"
+        # Device A pulls current cursor
+        a_pull_1 = self.client.get("/api/sync/pull?since_seq=0", headers=AUTH).json()
+        a_cursor = a_pull_1["latest_seq"]
+
+        # Device B pushes a brand new card (gets a_cursor + 1)
+        b_push = self.client.post("/api/sync/push", headers=AUTH, json={
+            "client_id": "device-b",
+            "changes": [{
+                "table": "cards", "id": "card-from-b", "base_version": 0,
+                "data": {
+                    "category_id": "cat-1", "parent_id": None, "zettel_id": "21/2",
+                    "title": "来自设备B的卡片", "content": "B内容",
+                    "created_at": now, "updated_at": now, "deleted_at": None
+                }
+            }]
+        }).json()
+        self.assertEqual(len(b_push["accepted"]), 1)
+
+        # Device A pushes its own card (gets a_cursor + 2)
+        a_push = self.client.post("/api/sync/push", headers=AUTH, json={
+            "client_id": "device-a",
+            "changes": [{
+                "table": "cards", "id": "card-from-a", "base_version": 0,
+                "data": {
+                    "category_id": "cat-1", "parent_id": None, "zettel_id": "21/3",
+                    "title": "来自设备A的卡片", "content": "A内容",
+                    "created_at": now, "updated_at": now, "deleted_at": None
+                }
+            }]
+        }).json()
+        self.assertEqual(len(a_push["accepted"]), 1)
+
+        # Because Device A does NOT advance its cursor from push_a.server_seq,
+        # its next pull from a_cursor MUST receive card-from-b!
+        a_pull_2 = self.client.get(f"/api/sync/pull?since_seq={a_cursor}", headers=AUTH).json()
+        pulled_ids = {c["id"] for c in a_pull_2["changes"]["cards"]}
+        self.assertIn("card-from-b", pulled_ids)
+
+    def test_04_attachment_upload_download_and_archive_roundtrip(self):
         # Minimal valid 1x1 PNG bytes
         png_bytes = bytes.fromhex(
             "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
@@ -137,7 +176,7 @@ class ZettelBoxBackendTests(unittest.TestCase):
             files={"file": ("backup.zip", exp.content, "application/zip")},
         )
         self.assertEqual(imp.status_code, 200)
-        self.assertEqual(imp.json()["imported"]["cards"], 1)
+        self.assertGreaterEqual(imp.json()["imported"]["cards"], 1)
         self.assertEqual(imp.json()["imported"]["attachments"], 1)
 
 if __name__ == "__main__":
